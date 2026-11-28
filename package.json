@@ -1,0 +1,15 @@
+{
+  "name": "pdf-loop-viewer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Scrolls through a PDF endlessly in a vertical loop, built with TypeScript and Mozilla PDF.js.",
+  "type": "module",
+  "scripts": {
+    "setup": "node setup.mjs",
+    "start": "node server.mjs",
+    "test": "node src/loop-scroller.test.mjs && node smoke.mjs"
+  },
+  "dependencies": {
+    "pdfjs-dist": "^5.7.284"
+  }
+}

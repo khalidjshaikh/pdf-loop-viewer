@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PDF Loop Viewer</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main id="stage" aria-label="Looping PDF">
+      <section id="track" aria-live="off"></section>
+      <div id="status" role="status"></div>
+    </main>
+
+    <footer id="hud">
+      <span id="title">PDF Loop Viewer</span>
+      <span class="sep" aria-hidden="true">•</span>
+      <label for="speed">Speed</label>
+      <input id="speed" type="range" min="5" max="200" step="5" value="30" />
+      <output id="speed-out" for="speed">30 px/s</output>
+      <span class="spacer"></span>
+      <button id="toggle" type="button" aria-pressed="false" title="Play / pause (Space)">
+        Pause
+      </button>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
