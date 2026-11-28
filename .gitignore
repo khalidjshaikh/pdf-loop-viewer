@@ -3,3 +3,6 @@ node_modules/
 .DS_Store
 screenshot.png
 pdfjs/build/
+# PDFs dropped into public/ for local viewing (the bundled toc.pdf is tracked)
+public/*.pdf
+!public/toc.pdf
