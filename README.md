@@ -34,9 +34,12 @@ To show a different document, drop it in `public/` and pass `?file=/name.pdf`.
 ### Controls
 
 - **Speed** slider (5–200 px/s)
+- **Progress** readout showing how far through the document you are (0–100%
+  of one full pass), with a small inline meter
 - **Pause / Play** button
 - `Space` or `P` play/pause · `↑` / `↓` speed ±5 px/s
 - Tab hidden → animation pauses and resumes automatically
+- Speed changes from the slider are coalesced to one update per animation frame
 - `prefers-reduced-motion` → starts paused
 
 ## How it works
@@ -71,7 +74,10 @@ accumulation), so the average speed stays exact even when frames are dropped.
   canvases are released, so long documents loop indefinitely in bounded
   memory. A shimmer placeholder covers the gaps.
 - `main.ts` re-checks every 300 ms (rather than every animation frame) —
-  at 30 px/s a page takes ~30 s to cross the screen.
+  at 30 px/s a page takes ~30 s to cross the screen. At speeds of 100 px/s
+  and above it re-checks every 150 ms and also paints pages up to one check
+  interval ahead of the viewport, so a fast scroll never arrives at a page
+  that hasn't been rasterised yet.
 
 At the default speed, a page is almost always well painted before its top
 edge enters the viewport, so the seam is invisible.

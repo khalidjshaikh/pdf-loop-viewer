@@ -161,14 +161,17 @@ export class PdfLoopViewer {
    * Paint every page whose box intersects the visible band.
    *
    * @param offsetPx current loop offset (how far the track has scrolled up)
+   * @param leadPx   extra distance to paint ahead of the viewport, so that
+   *                 content is ready by the time a fast scroll reaches it
    */
-  update(offsetPx: number): void {
+  update(offsetPx: number, leadPx = 0): void {
     if (!this.#doc) return;
 
+    const margin = RENDER_MARGIN_PX + Math.max(0, leadPx);
     const viewportH = window.innerHeight;
-    const bandTop = offsetPx - TRACK_VPAD_PX - RENDER_MARGIN_PX;
+    const bandTop = offsetPx - TRACK_VPAD_PX - margin;
     const bandBottom =
-      offsetPx - TRACK_VPAD_PX + viewportH + RENDER_MARGIN_PX;
+      offsetPx - TRACK_VPAD_PX + viewportH + margin;
 
     for (const page of this.#pages) {
       const visible =

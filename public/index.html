@@ -19,6 +19,17 @@
       <label for="speed">Speed</label>
       <input id="speed" type="range" min="5" max="200" step="5" value="30" />
       <output id="speed-out" for="speed">30 px/s</output>
+      <span class="sep" aria-hidden="true">•</span>
+      <span id="progress" title="How far through the document you are">
+        <span id="progress-label">Progress:</span>
+        <output id="progress-out">—</output>
+        <span id="progress-meter" aria-hidden="true"><span id="progress-fill"></span></span>
+      </span>
+      <span class="sep" aria-hidden="true">•</span>
+      <span id="duration" aria-live="polite">
+        <span id="duration-label">One pass:</span>
+        <output id="duration-out">—</output>
+      </span>
       <span class="spacer"></span>
       <button id="toggle" type="button" aria-pressed="false" title="Play / pause (Space)">
         Pause

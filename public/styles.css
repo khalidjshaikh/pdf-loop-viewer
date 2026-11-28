@@ -150,6 +150,36 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+#progress {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* Tiny inline meter that mirrors the numeric percentage. */
+#progress-meter {
+  width: 6rem;
+  height: 0.35rem;
+  border-radius: 999px;
+  background: #23262f;
+  overflow: hidden;
+}
+
+#progress-fill {
+  display: block;
+  width: 0%;
+  height: 100%;
+  background: var(--accent);
+}
+
+/* Fixed width + tabular digits so the HUD doesn't jitter as it counts up. */
+#progress-out {
+  min-width: 2.6rem;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 button {
   font: inherit;
   color: var(--ink);
