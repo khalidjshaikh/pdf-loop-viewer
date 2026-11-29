@@ -29,10 +29,10 @@ export class LoopScroller {
 
   /** Current scroll distance, kept in [0, loopDistance). */
   #offset = 0;
-  /** Fractional pixels carried between frames (rates aren't integers). */
-  #carry = 0;
   /** Wall-clock ms at which the current segment began (drift-free timing). */
   #startTime: number | null = null;
+  /** Distance already applied to `#offset`, in px. */
+  #applied = 0;
   #rafId: number | null = null;
   #running = false;
 
@@ -59,9 +59,23 @@ export class LoopScroller {
     return this.#loopDistance;
   }
 
-  /** Update the speed without disturbing the animation clock. */
+  /**
+   * Update the speed without disturbing the animation clock.
+   *
+   * The scroll position is derived from `speed × (now − segmentStart)`, so the
+   * clock has to restart whenever the speed changes. Without that, dropping
+   * from 200 px/s to 5 px/s recomputes the distance travelled with the *new*
+   * rate (`5 × 1.5 s` instead of `200 × 1.5 s`), which lands far behind what
+   * has already been applied — and the view freezes until the slow rate
+   * catches up (200→5 px/s is roughly a minute of no movement).
+   *
+   * Re-anchoring keeps the visible `offset` untouched and lets the new rate
+   * apply only to time *after* this moment.
+   */
   setSpeed(pxPerSec: number): void {
     this.#speed = Math.max(0, pxPerSec);
+    this.#startTime = null; // #frame re-seeds it on the next tick
+    this.#applied = 0;
   }
 
   /**
@@ -102,6 +116,7 @@ export class LoopScroller {
     if (this.#running) return;
     this.#running = true;
     this.#startTime = null;
+    this.#applied = 0;
     this.#rafId = requestAnimationFrame(this.#frame);
   }
 
@@ -112,6 +127,7 @@ export class LoopScroller {
       this.#rafId = null;
     }
     this.#startTime = null;
+    this.#applied = 0;
   }
 
   #frame = (time: number): void => {
@@ -120,13 +136,19 @@ export class LoopScroller {
     // Distance is derived from elapsed wall-clock time since the segment
     // began, not accumulated per frame, so the average speed is exact even
     // when frames are late or dropped.
-    if (this.#startTime === null) this.#startTime = time;
-    const target = (this.#speed * (time - this.#startTime)) / 1000;
+    if (this.#startTime === null) {
+      this.#startTime = time;
+      this.#applied = 0;
+    }
 
-    const whole = Math.floor(target - this.#carry);
-    if (whole > 0) {
-      this.#offset = wrap(this.#offset + whole, this.#loopDistance);
-      this.#carry += whole;
+    const step = advance(
+      { applied: this.#applied },
+      this.#speed,
+      time - this.#startTime,
+    );
+    if (step.px > 0) {
+      this.#applied = step.applied;
+      this.#offset = wrap(this.#offset + step.px, this.#loopDistance);
       this.#apply();
       this.#onTick?.(this.#offset);
     }
@@ -144,4 +166,31 @@ export class LoopScroller {
 export function wrap(value: number, modulus: number): number {
   const m = ((value % modulus) + modulus) % modulus;
   return m;
+}
+
+/** Clock state carried from one frame to the next within a speed segment. */
+export interface ScrollClock {
+  /** Distance already applied to the offset during this segment, in px. */
+  applied: number;
+}
+
+/**
+ * Distance to apply this frame for a segment that has been running
+ * `elapsedMs` at `speedPxPerSec`.
+ *
+ * Pure, so the speed-change behaviour is testable: each segment restarts at
+ * `elapsedMs = 0`, which is what keeps a speed drop from stalling the view.
+ */
+export function advance(
+  clock: ScrollClock,
+  speedPxPerSec: number,
+  elapsedMs: number,
+): { applied: number; px: number } {
+  const target = (Math.max(0, speedPxPerSec) * Math.max(0, elapsedMs)) / 1000;
+  const next = Math.floor(target);
+  // Never move backwards. `applied` only advances, so a target that has gone
+  // behind it (only possible if a caller fails to restart the segment on a
+  // speed change) freezes instead of jumping.
+  const px = Math.max(0, next - clock.applied);
+  return { applied: clock.applied + px, px };
 }
