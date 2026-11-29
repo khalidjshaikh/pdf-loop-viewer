@@ -6,6 +6,8 @@
  *   • pages are painted lazily
  *   • the view actually advances at about the requested speed
  *   • scrolling wraps by exactly one loop period (the seamless seam)
+ *   • slow (10 px/s) and fast (200 px/s) scrolling both keep real pages
+ *     inside the viewport — no shimmer placeholder is ever seen
  *
  * Usage:
  *   npm start                 # in another terminal
@@ -22,6 +24,8 @@ const CHROME = process.env.CHROME ??
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const URL_ = process.argv[2] ?? "http://localhost:5173/";
 const SPEED = 200;
+/** The two extremes from the bug report: a slow read and a fast one. */
+const SPEEDS = [10, SPEED];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -84,6 +88,25 @@ async function main() {
              pages: pages.length,
              ready: pages.filter(p => p.dataset.state === "ready").length,
              trackH: parseFloat(getComputedStyle(t).height) };
+  })()`;
+
+  /**
+   * Is every page slice currently inside the viewport painted? Compares each
+   * page's on-screen box (page top minus the scroll offset) against the
+   * viewport minus the HUD strip, and reports the first unpainted slice.
+   */
+  const COVERAGE = `(() => {
+    const t = document.getElementById("track");
+    const m = /translate3d\\(-50%, (-?[\\d.]+)px/.exec(t.style.transform);
+    const offset = m ? Math.abs(parseFloat(m[1])) : 0;
+    const viewportH = window.innerHeight - 48; // HUD height
+    let uncovered = 0;
+    for (const p of t.querySelectorAll(".page")) {
+      const top = p.offsetTop - offset;
+      const bottom = top + p.offsetHeight;
+      if (bottom > 0 && top < viewportH && p.dataset.state !== "ready") uncovered++;
+    }
+    return { uncovered, offset };
   })()`;
 
   const start = await evaluate(SAMPLE);
@@ -166,6 +189,38 @@ async function main() {
       periodPx: Math.round(wrapSeam.period),
     },
   };
+
+  // Both speed extremes must keep the viewport fully painted while scrolling.
+  // This is the regression guard for the "slow lead at 200 px/s" bug: poll the
+  // coverage probe for a few seconds and fail if any unpainted slice appears.
+  const coverage = {};
+  for (const speed of SPEEDS) {
+    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await send("Page.navigate", { url: `${URL_}?speed=${speed}` });
+    for (let i = 0; i < 75; i++) {
+      if (await evaluate(`document.querySelectorAll('.page[data-state="ready"]').length > 0`)) break;
+      await sleep(200);
+    }
+    let worst = 0;
+    let samplesTotal = 0;
+    const until = Date.now() + 8000;
+    while (Date.now() < until) {
+      const c = await evaluate(COVERAGE);
+      if (c) {
+        worst = Math.max(worst, c.uncovered);
+        samplesTotal++;
+      }
+      await sleep(100);
+    }
+    coverage[speed] = { worstUnpaintedSlices: worst, samples: samplesTotal };
+  }
+
+  results.paintedAtSlowSpeed = coverage[10]?.samples > 0;
+  results.paintedAtFastSpeed = coverage[SPEED]?.samples > 0;
+  results.viewportAlwaysPainted =
+    coverage[10]?.worstUnpaintedSlices === 0 &&
+    coverage[SPEED]?.worstUnpaintedSlices === 0;
+  results.coverage = coverage;
   const failed = Object.entries(results).filter(([k, v]) => typeof v === "boolean" && !v).map(([k]) => k);
 
   ws.close();

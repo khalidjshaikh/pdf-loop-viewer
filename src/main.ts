@@ -16,9 +16,16 @@ const MAX_SPEED = 200;
 /** Repaint check interval; pages take seconds to cross the viewport. */
 const PAINT_CHECK_MS = 300;
 /** Faster check interval used at high scroll speeds (see paintCheckMs()). */
-const PAINT_CHECK_FAST_MS = 150;
+const BASE_PAINT_CHECK_MS = 150;
 /** Speed at (and above) which the fast interval and full paint lead apply. */
 const PAINT_FAST_SPEED = 100;
+/**
+ * Shadow margin (px) on top of the time-based lead, covering frame pacing
+ * jitter and the cost of the paint we are about to trigger.
+ */
+const LEAD_SLACK_PX = 64;
+/** Hard cap on the lead so a slow PDF can't pull the whole document in. */
+const MAX_LEAD_PX = 12_000;
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -80,14 +87,18 @@ const viewer = new PdfLoopViewer({
   track,
   maxPageWidth: Number.isFinite(maxPageWidth) ? maxPageWidth : undefined,
   onStatus: setStatus,
-  onRelayout: () => {
-    // Pages changed size and were released, so the loop period is stale; grow
-    // it (never shrink mid-scroll) and repaint what is now visible.
-    scroller.setLoopDistance(viewer.loopDistance);
-    viewer.update(scroller.offset, paintLeadPx());
+  onPaintTiming: () => {
+    // Keep the loop period exact. An *inflated* period would make the wrap
+    // skip a slice of the last page; a *shrunken* one would flash the same
+    // page twice. Fold the offset so the view doesn't jump either way.
+    scroller.commitLoopDistance(viewer.loopDistance);
     updateDuration();
-    updateProgress();
-    ensurePainting();
+    // A page that took a while to paint means the lead is now too short, so
+    // the next pages must be started earlier. queuePaints() repaints at once
+    // with the recomputed lead and re-targets the timer.
+    if (scroller.running && paintLeadTarget() > leadPx + 32) {
+      queuePaints();
+    }
   },
 });
 
@@ -199,22 +210,37 @@ window.addEventListener("keydown", (event) => {
  * animation frame: at 30 px/s a page stays near the viewport for many
  * seconds, and scanning all pages every frame is wasted work.
  *
- * The timer adapts to speed. A page must be painted before its top edge
- * reaches the viewport, so the check interval shrinks (and pages are painted
- * further ahead) as the scroll gets faster — otherwise a quick jump leaves
- * shimmer placeholders until the next tick and a render completes.
+ * The lead is time-based, not speed-based: a page must be fully painted
+ * before its top edge reaches the viewport, and that takes roughly the same
+ * wall-clock time however fast we scroll. At 10 px/s the old lead was 3 px;
+ * at 200 px/s it was 30 px — under a second of cover, so fast scrolling can
+ * still flash placeholders when pages are slow to fetch or render. Instead we
+ * lead by the measured paint cost times the number of queued pages.
  */
 let paintTimer: number | null = null;
 /** `setInterval` delay a future timer would use (Infinity = no timer yet). */
 let paintTimerDelay = Number.POSITIVE_INFINITY;
+/** Lead distance last passed to `viewer.update()`. */
+let leadPx = 0;
 
 function paintCheckMs(): number {
-  return scroller.speed >= PAINT_FAST_SPEED ? PAINT_CHECK_FAST_MS : PAINT_CHECK_MS;
+  return scroller.speed >= PAINT_FAST_SPEED ? BASE_PAINT_CHECK_MS : PAINT_CHECK_MS;
 }
 
-/** Lead paint by roughly one check interval of travel at the current speed. */
-function paintLeadPx(): number {
-  return (scroller.speed * paintCheckMs()) / 1000;
+/**
+ * How far ahead of the viewport to have pages painted, in px.
+ *
+ * Painting is serial, so a page's real wait is `(pages queued + its own
+ * render) × per-page cost`. At 200 px/s a 400 px page reaches the viewport
+ * about two seconds after entering the band, so the lead has to cover the
+ * whole queue — with only one page's worth of cover, a burst of unprepared
+ * pages still shows placeholders.
+ */
+function paintLeadTarget(): number {
+  const { inFlight, costMs } = viewer.paintQueue;
+  const pagesToCover = inFlight + 1;
+  const lead = (scroller.speed * costMs * pagesToCover) / 1000 + LEAD_SLACK_PX;
+  return clamp(lead, 0, MAX_LEAD_PX);
 }
 
 function paintVisible(): void {
@@ -222,7 +248,8 @@ function paintVisible(): void {
     stopPainting();
     return;
   }
-  viewer.update(scroller.offset, paintLeadPx());
+  leadPx = paintLeadTarget();
+  viewer.update(scroller.offset, leadPx);
 }
 
 /**
@@ -230,9 +257,8 @@ function paintVisible(): void {
  * the new lead) and switch to the interval that speed calls for.
  */
 function queuePaints(): void {
-  if (paintTimer === null) return;
   const delay = paintCheckMs();
-  if (delay !== paintTimerDelay) {
+  if (paintTimer !== null && delay !== paintTimerDelay) {
     window.clearInterval(paintTimer);
     paintTimer = window.setInterval(paintTick, delay);
     paintTimerDelay = delay;
@@ -277,12 +303,26 @@ async function main(): Promise<void> {
   scroller.commitLoopDistance(viewer.loopDistance);
   updateDuration();
   updateProgress();
-  viewer.update(0);
+  paintVisible(); // first pages, with the initial lead
 
   if (prefersReducedMotion()) {
     setStatus("Auto-scroll paused (prefers-reduced-motion). Press Play to start.");
     return; // remains paused, with the first pages painted at offset 0
   }
+
+  // Don't start the scroll on placeholders. Painting the opening screen takes
+  // a moment on a large first page; if we started straight away the view
+  // would drift through unpainted pages and never catch up (the lead only
+  // ever covers pages *after* the current one). Wait for the opening screen
+  // and the pages just beyond it, then start.
+  setStatus("Painting the first pages…");
+  viewer.update(0, 0);
+  await viewer.awaitIdle();
+  paintVisible(); // now with a measured paint cost, paint one lead's worth
+  await viewer.awaitIdle();
+  setStatus("");
+  if (viewer.isDestroyed) return; // tab closed while waiting
+
   toggleLoop(true);
   ensurePainting();
 }

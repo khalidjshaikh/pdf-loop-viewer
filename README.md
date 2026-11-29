@@ -100,12 +100,18 @@ installed for a full type-check.
 
 ## Testing
 
-- `node src/loop-scroller.test.mjs` — pure-arithmetic tests for the wrap.
+- `node src/loop-scroller.test.mjs` — pure-arithmetic tests for the wrap and for
+  speed changes (a drop from 200 px/s to 5 px/s must not stall the view).
 - `npm test` — also drives headless Chrome over the DevTools protocol
   (no Puppeteer needed) and asserts: pages load and paint, the view advances
   at the requested speed, a resize repaints, the loop wraps onto painted
-  content, and the console is clean. Uses `CHROME=/path/to/chrome` if Chrome
+  content, the viewport is never showing a placeholder at 10 px/s or
+  200 px/s, and the console is clean. Uses `CHROME=/path/to/chrome` if Chrome
   isn't at the default macOS location.
+- `npm run probe -- <url> <speed> <file> [pageWidth]` — manual diagnostic
+  (not a pass/fail test): samples the viewport for shimmering placeholders
+  while a large PDF scrolls. `CPU_RATE=N` throttles the browser to emulate a
+  slower machine.
 
 ## About `public/toc.pdf`
 
